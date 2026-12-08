@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { after } from "next/server";
 import { Forward, Paperclip, Reply } from "lucide-react";
 import { EmailFrame } from "@/components/email-frame";
+import { MarkRead } from "@/components/mark-read";
 import { ThreadToolbar } from "@/components/thread-toolbar";
 import { buttonStyles, Card, ProjectDot, StatusBadge } from "@/components/ui";
 import { formatBytes, formatFull } from "@/lib/format";
 import { requireSession } from "@/lib/auth";
-import { getThread, markRead, threadSubject } from "@/services/mail.service";
+import { getThread, threadSubject } from "@/services/mail.service";
 
 type Params = Promise<{ id: string }>;
 
@@ -41,11 +41,9 @@ export default async function ThreadPage({ params }: { params: Params }) {
   const [, thread] = await Promise.all([requireSession(), getThread(id)]);
   if (!thread) notFound();
 
+  // Marked read from the browser once the page is shown: a link prefetch renders this page too,
+  // and must not mark mail read that you haven't opened.
   const unreadIds = thread.filter((m) => m.email.direction === "inbound" && !m.email.isRead).map((m) => m.email.id);
-  if (unreadIds.length) {
-    // After the response: cache invalidation is not allowed during render, and the page needn't wait for it.
-    after(() => markRead(unreadIds));
-  }
 
   const ids = thread.map((m) => m.email.id);
   const last = thread[thread.length - 1].email;
@@ -54,6 +52,7 @@ export default async function ThreadPage({ params }: { params: Params }) {
 
   return (
     <div className="space-y-4">
+      {unreadIds.length > 0 && <MarkRead ids={unreadIds} />}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <ThreadToolbar
           threadId={id}

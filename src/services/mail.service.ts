@@ -178,8 +178,15 @@ export async function deleteThread(threadId: string, actor?: string) {
   const files = rows.length
     ? await db().select({ path: attachments.storagePath }).from(attachments).where(inArray(attachments.emailId, rows.map((r) => r.id)))
     : [];
-  await removeAttachments(files.map((f) => f.path).filter((p): p is string => !!p));
   await db().delete(emails).where(eq(emails.threadId, threadId));
+  // A bulk send archives each file once for all its emails: keep files other emails still use.
+  const paths = [...new Set(files.map((f) => f.path).filter((p): p is string => !!p))];
+  const stillUsed = paths.length
+    ? new Set(
+        (await db().select({ path: attachments.storagePath }).from(attachments).where(inArray(attachments.storagePath, paths))).map((r) => r.path),
+      )
+    : new Set<string | null>();
+  await removeAttachments(paths.filter((p) => !stillUsed.has(p)));
   await logActivity({ type: "thread.deleted", title: `Deleted a conversation (${rows.length} message${rows.length === 1 ? "" : "s"})`, actor });
   invalidate(TAG.shell, TAG.dashboard);
 }

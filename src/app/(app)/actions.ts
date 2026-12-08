@@ -14,6 +14,7 @@ import * as apiKeys from "@/services/api-key.service";
 import * as mail from "@/services/mail.service";
 import * as projects from "@/services/project.service";
 import { setSetting } from "@/services/settings.service";
+import { saveSignatures } from "@/services/signature.service";
 
 // Server actions only check the session, validate input, call a service and refresh the page.
 // All database work lives in src/services.
@@ -21,6 +22,16 @@ import { setSetting } from "@/services/settings.service";
 export async function setFlags(ids: string[], flags: { isRead?: boolean; isStarred?: boolean; isArchived?: boolean }) {
   await requireSession();
   await mail.setFlags(ids, flags);
+  revalidatePath("/", "layout");
+}
+
+/** Called when a conversation is actually opened (not on link prefetch), like Gmail. */
+export async function markThreadRead(ids: string[]) {
+  await requireSession();
+  const valid = ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 500);
+  if (!valid.length) return;
+  await mail.markRead(valid);
+  // Purges the client router cache so the inbox row and the unread badge update right away.
   revalidatePath("/", "layout");
 }
 
@@ -260,4 +271,24 @@ export async function refreshStuckStatuses() {
   const result = await mail.refreshStuckStatuses(me.username);
   revalidatePath("/", "layout");
   return result;
+}
+
+// ─── Signatures ───────────────────────────────────────────────────────────
+
+const signaturesSchema = z.object({
+  items: z
+    .array(z.object({ id: z.string().min(1).max(64), name: z.string().trim().min(1, "Give each signature a name").max(60), html: z.string().max(50_000) }))
+    .max(30),
+  defaultId: z.string().max(64).nullable(),
+  byIdentity: z.record(z.string().uuid(), z.string().max(64)),
+});
+
+export async function saveSignaturesAction(cfg: unknown) {
+  await requireSession();
+  const parsed = signaturesSchema.safeParse(cfg);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid signatures" };
+  await saveSignatures(parsed.data);
+  revalidatePath("/settings");
+  revalidatePath("/compose");
+  return { ok: true };
 }

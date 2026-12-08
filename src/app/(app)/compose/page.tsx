@@ -9,6 +9,7 @@ import { formatFull } from "@/lib/format";
 import { listIdentities } from "@/services/project.service";
 import { canSend } from "@/services/quota.service";
 import { getEmail } from "@/services/mail.service";
+import { getSignatures } from "@/services/signature.service";
 
 export const metadata: Metadata = { title: "Compose" };
 
@@ -27,7 +28,7 @@ function quoted(m: Email) {
 
 export default async function ComposePage({ searchParams }: { searchParams: SP }) {
   const params = await searchParams;
-  const [, ids, quota] = await Promise.all([requireSession(), listIdentities(), canSend(1)]);
+  const [, ids, quota, signatures] = await Promise.all([requireSession(), listIdentities(), canSend(1), getSignatures()]);
   const senders = ids.filter((i) => i.identity.canSend);
 
   const defaults: Parameters<typeof ComposeForm>[0]["defaults"] = { to: params.to };
@@ -46,11 +47,13 @@ export default async function ComposePage({ searchParams }: { searchParams: SP }
         defaults.replyToEmailId = m.id;
         defaults.subject = replySubject(m.subject);
         defaults.to = m.direction === "inbound" ? (m.replyTo[0] ?? m.fromAddress) : m.to.join(", ");
-        defaults.html = `<p></p><p>On ${q.when}, ${q.who} wrote:</p><blockquote>${q.body}</blockquote>`;
+        defaults.html = "<p></p>";
+        defaults.quotedHtml = `<p>On ${q.when}, ${q.who} wrote:</p><blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${q.body}</blockquote>`;
       } else {
         title = "Forward";
         defaults.subject = forwardSubject(m.subject);
-        defaults.html = `<p></p><p>---------- Forwarded message ----------<br>From: ${q.who}<br>Date: ${q.when}<br>Subject: ${escapeHtml(m.subject)}</p>${q.body}`;
+        defaults.html = "<p></p>";
+        defaults.quotedHtml = `<p>---------- Forwarded message ----------<br>From: ${q.who}<br>Date: ${q.when}<br>Subject: ${escapeHtml(m.subject)}</p>${q.body}`;
       }
     }
   }
@@ -63,10 +66,15 @@ export default async function ComposePage({ searchParams }: { searchParams: SP }
         identities={senders.map((s) => ({
           id: s.identity.id,
           label: `${s.identity.displayName ? `${s.identity.displayName} <${s.identity.address}>` : s.identity.address}${s.projectName ? ` · ${s.projectName}` : ""}`,
+          name: s.identity.displayName,
+          address: s.identity.address,
+          project: s.projectName,
         }))}
         defaults={defaults}
         quota={{ allowed: quota.allowed, level: quota.level, remainingToday: quota.remainingToday, remainingMonth: quota.remainingMonth, reason: quota.reason }}
         maxAttachmentMb={env().MAX_ATTACHMENT_MB}
+        signatures={signatures}
+        allowBulk={!sourceId}
       />
       {params.forward && <p className="mt-3 text-xs text-muted">Original attachments aren&apos;t re-attached when forwarding. Download and attach them if needed.</p>}
     </>

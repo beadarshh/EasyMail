@@ -51,6 +51,18 @@ export async function getIdentity(id: string) {
   return row ?? null;
 }
 
+/** A From address with its project in one round trip (sending is latency-sensitive). */
+export async function getSendingIdentity(id: string) {
+  const [row] = await readDb(() =>
+    db()
+      .select({ identity: identities, projectSlug: projects.slug, projectName: projects.name })
+      .from(identities)
+      .leftJoin(projects, eq(projects.id, identities.projectId))
+      .where(eq(identities.id, id)),
+  );
+  return row ?? null;
+}
+
 /** Map an address we own to its identity (and therefore project). */
 export async function findIdentity(addresses: string[], kind: "send" | "receive") {
   const list = [...new Set(addresses.map((a) => a.toLowerCase()))];

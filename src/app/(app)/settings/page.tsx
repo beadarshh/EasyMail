@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { CheckCircle2, CircleAlert } from "lucide-react";
 import { ChangePasswordForm, DeleteAdminButton, NewAdminForm } from "@/components/admin-forms";
+import { SignatureManager } from "@/components/signature-manager";
 import { SyncUsageButton } from "@/components/sync-usage-button";
 import { WebhookManager } from "@/components/webhook-manager";
 import { buttonStyles, Card, Meter, PageHeader } from "@/components/ui";
@@ -12,6 +13,8 @@ import { requireSession } from "@/lib/auth";
 import { listAdmins } from "@/services/admin.service";
 import { webhookHealth } from "@/services/mail.service";
 import { getWebhookConfig } from "@/lib/webhook-config";
+import { listIdentities } from "@/services/project.service";
+import { getSignatures } from "@/services/signature.service";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -37,22 +40,35 @@ function Check({ ok, label, hint }: { ok: boolean; label: string; hint?: React.R
 
 export default async function SettingsPage() {
   const e = env();
-  const [me, h, adminList, { lastAt: lastHook, fresh: hookFresh }, usage, hook] = await Promise.all([
+  const [me, h, adminList, { lastAt: lastHook, fresh: hookFresh }, usage, hook, signatures, ids] = await Promise.all([
     requireSession(),
     headers(),
     listAdmins(),
     webhookHealth(),
     getSetting<UsageSnapshot>("resend_usage"),
     getWebhookConfig(),
+    getSignatures(),
+    listIdentities(),
   ]);
   const origin = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}`;
   const hookReady = !!hook || !!e.RESEND_WEBHOOK_SECRET;
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Webhook, health, limits, admins and data." />
+      <PageHeader title="Settings" subtitle="Signatures, webhook, health, limits, admins and data." />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card id="signatures" className="scroll-mt-6 p-4 lg:col-span-2">
+          <h2 className="mb-1 text-sm font-medium">Signatures</h2>
+          <p className="mb-4 text-xs text-muted">Added under every email you send, above quoted text. Pick a style or write your own HTML.</p>
+          <SignatureManager
+            initial={signatures}
+            identities={ids
+              .filter((i) => i.identity.canSend)
+              .map((i) => ({ id: i.identity.id, address: i.identity.address, name: i.identity.displayName, project: i.projectName }))}
+          />
+        </Card>
+
         <Card className="p-4">
           <h2 className="mb-2 text-sm font-medium">Setup checklist</h2>
           <ul className="divide-y divide-border">
